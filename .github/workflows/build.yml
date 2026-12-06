@@ -1,0 +1,79 @@
+name: Build Smart Attendance Android APK
+
+on:
+  push:
+    branches: ["**"]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.27.2"
+          channel: "stable"
+          cache: true
+
+      - name: Generate Android platform files
+        run: |
+          flutter create --platforms=android .
+          rm -rf test
+
+      - name: Configure Android permissions and build settings
+        run: |
+          python3 - <<'EOF'
+          from pathlib import Path
+
+          manifest = Path("android/app/src/main/AndroidManifest.xml")
+          content = manifest.read_text(encoding="utf-8")
+          if "android.permission.INTERNET" not in content:
+              content = content.replace(
+                  "<application",
+                  '<uses-permission android:name="android.permission.INTERNET" />\n    <application',
+                  1,
+              )
+          content = content.replace(
+              'android:label="smart_attendance_platform"',
+              'android:label="منصة المواظبة الذكية"',
+          )
+          manifest.write_text(content, encoding="utf-8")
+
+          gradle_file = Path("android/app/build.gradle")
+          if gradle_file.exists():
+              g = gradle_file.read_text(encoding="utf-8")
+              g = g.replace("compileSdk = flutter.compileSdkVersion", "compileSdk = 35")
+              g = g.replace("targetSdk = flutter.targetSdkVersion", "targetSdk = 35")
+              g = g.replace("minSdk = flutter.minSdkVersion", "minSdk = 21")
+              gradle_file.write_text(g, encoding="utf-8")
+
+          gradle_kts = Path("android/app/build.gradle.kts")
+          if gradle_kts.exists():
+              g = gradle_kts.read_text(encoding="utf-8")
+              g = g.replace("compileSdk = flutter.compileSdkVersion", "compileSdk = 35")
+              g = g.replace("targetSdk = flutter.targetSdkVersion", "targetSdk = 35")
+              g = g.replace("minSdk = flutter.minSdkVersion", "minSdk = 21")
+              gradle_kts.write_text(g, encoding="utf-8")
+          EOF
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Build APK
+        run: flutter build apk --release
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: smart-attendance-platform-apk
+          path: build/app/outputs/flutter-apk/app-release.apk
